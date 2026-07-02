@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Crop Yield Explorer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --wheat: #c8963e;
+    --wheat-light: #f0d9a8;
+    --rice: #5b8c5a;
+    --maize: #d46a2b;
+    --bg: #0e0d0b;
+    --bg2: #171612;
+    --bg3: #1f1e19;
+    --card: #242318;
+    --border: #2e2c22;
+    --text: #e8e0cc;
+    --muted: #7a7562;
+    --accent: #c8963e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-weight: 300;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* grain overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    opacity: 0.4;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ─── HEADER ─── */
+  header {
+    position: relative;
+    z-index: 1;
+    padding: 3.5rem 4rem 2rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 2rem;
+  }
+  .header-left h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(2.4rem, 5vw, 4.5rem);
+    font-weight: 900;
+    line-height: 1;
+    color: var(--text);
+    letter-spacing: -0.02em;
+  }
+  .header-left h1 span { color: var(--wheat); }
+  .header-left p {
+    margin-top: 0.7rem;
+    color: var(--muted);
+    font-size: 0.95rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .header-right {
+    display: flex;
+    gap: 2rem;
+    align-items: flex-end;
+  }
+  .stat-pill {
+    text-align: right;
+  }
+  .stat-pill .val {
+    font-family: 'Playfair Display', serif;
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--accent);
+    display: block;
+  }
+  .stat-pill .lbl {
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* ─── FILTERS ─── */
+  .filters {
+    position: relative;
+    z-index: 1;
+    padding: 1.2rem 4rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    flex-wrap: wrap;
+    background: var(--bg2);
+  }
+  .filter-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+  }
+  .filter-group {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .btn {
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 0.4rem 1rem;
+    border-radius: 2rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    transition: all 0.2s;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--text); }
+  .btn.active { background: var(--accent); border-color: var(--accent); color: #0e0d0b; font-weight: 500; }
+  .range-group { display: flex; align-items: center; gap: 0.75rem; }
+  input[type=range] {
+    accent-color: var(--accent);
+    width: 130px;
+    cursor: pointer;
+  }
+  .range-val { font-size: 0.82rem; color: var(--text); min-width: 36px; }
+
+  /* ─── MAIN LAYOUT ─── */
+  main {
+    position: relative;
+    z-index: 1;
+    padding: 2.5rem 4rem;
+    display: grid;
+    gap: 1.5rem;
+  }
+
+  /* top row: KPI cards */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.4rem 1.6rem;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .kpi:hover { border-color: var(--accent); }
+  .kpi::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--kpi-color, var(--accent));
+  }
+  .kpi .kpi-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    margin-bottom: 0.5rem;
+  }
+  .kpi .kpi-value {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.9rem;
+    font-weight: 700;
+    color: var(--kpi-color, var(--accent));
+    line-height: 1;
+  }
+  .kpi .kpi-sub {
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-top: 0.4rem;
+  }
+
+  /* chart cards */
+  .chart-grid-main {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 1.5rem;
+  }
+  .chart-grid-bottom {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.5rem;
+  }
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.6rem;
+    position: relative;
+    transition: border-color 0.25s;
+  }
+  .chart-card:hover { border-color: rgba(200,150,62,0.35); }
+  .chart-card .chart-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 0.25rem;
+  }
+  .chart-card .chart-sub {
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 1.2rem;
+  }
+  .chart-wrap { position: relative; }
+
+  /* legend */
+  .legend {
+    display: flex;
+    gap: 1.2rem;
+    margin-bottom: 1rem;
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .legend-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* forecast section */
+  .forecast-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .forecast-result {
+    background: var(--bg3);
+    border-radius: 10px;
+    padding: 1.2rem 1.4rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: 1px solid var(--border);
+    margin-top: 0.5rem;
+  }
+  .forecast-val {
+    font-family: 'Playfair Display', serif;
+    font-size: 2.4rem;
+    font-weight: 700;
+    color: var(--wheat);
+  }
+  .forecast-year-badge {
+    background: rgba(200,150,62,0.15);
+    border: 1px solid rgba(200,150,62,0.3);
+    color: var(--wheat);
+    padding: 0.4rem 1rem;
+    border-radius: 2rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+  }
+
+  /* table */
+  .table-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.6rem;
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  th {
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 0.68rem;
+    color: var(--muted);
+    font-weight: 400;
+    padding: 0.5rem 0.8rem;
+    text-align: right;
+    border-bottom: 1px solid var(--border);
+  }
+  th:first-child { text-align: left; }
+  td {
+    padding: 0.7rem 0.8rem;
+    text-align: right;
+    color: var(--text);
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+  }
+  td:first-child { text-align: left; color: var(--muted); font-size: 0.78rem; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(200,150,62,0.04); }
+
+  /* footer */
+  footer {
+    position: relative;
+    z-index: 1;
+    padding: 1.5rem 4rem;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .crop-icons { display: flex; gap: 0.5rem; font-size: 1.1rem; }
+
+  /* animations */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(18px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .kpi, .chart-card, .forecast-card, .table-card {
+    animation: fadeUp 0.5s ease both;
+  }
+  .kpi:nth-child(1) { animation-delay: 0.05s; }
+  .kpi:nth-child(2) { animation-delay: 0.10s; }
+  .kpi:nth-child(3) { animation-delay: 0.15s; }
+  .kpi:nth-child(4) { animation-delay: 0.20s; }
+
+  @media (max-width: 1100px) {
+    header, .filters, main, footer { padding-left: 1.5rem; padding-right: 1.5rem; }
+    .kpi-row { grid-template-columns: repeat(2, 1fr); }
+    .chart-grid-main { grid-template-columns: 1fr; }
+    .chart-grid-bottom { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <h1>Crop Yield<br><span>Explorer</span></h1>
+    <p>Global staple production · 1961 – 2026</p>
+  </div>
+  <div class="header-right">
+    <div class="stat-pill">
+      <span class="val" id="hdr-years">65</span>
+      <span class="lbl">Years of data</span>
+    </div>
+    <div class="stat-pill">
+      <span class="val">3</span>
+      <span class="lbl">Staple crops</span>
+    </div>
+    <div class="stat-pill">
+      <span class="val" id="hdr-latest">—</span>
+      <span class="lbl">Latest total (Mt)</span>
+    </div>
+  </div>
+</header>
+
+<div class="filters">
+  <span class="filter-label">Year range</span>
+  <div class="range-group">
+    <input type="range" id="yearFrom" min="1961" max="2025" value="1961" step="1" oninput="applyFilters()"/>
+    <span class="range-val" id="yearFromVal">1961</span>
+    <span style="color:var(--muted)">–</span>
+    <input type="range" id="yearTo" min="1961" max="2025" value="2025" step="1" oninput="applyFilters()"/>
+    <span class="range-val" id="yearToVal">2025</span>
+  </div>
+  <span class="filter-label" style="margin-left:1rem">Crops</span>
+  <div class="filter-group">
+    <button class="btn active" id="btn-wheat" onclick="toggleCrop('wheat')">🌾 Wheat</button>
+    <button class="btn active" id="btn-rice"  onclick="toggleCrop('rice')">🌾 Rice</button>
+    <button class="btn active" id="btn-maize" onclick="toggleCrop('maize')">🌽 Maize</button>
+  </div>
+  <span class="filter-label" style="margin-left:1rem">Chart</span>
+  <div class="filter-group">
+    <button class="btn active" id="mode-prod"  onclick="setMode('production')">Production</button>
+    <button class="btn"        id="mode-yoy"   onclick="setMode('yoy')">YoY Growth %</button>
+    <button class="btn"        id="mode-area"  onclick="setMode('area')">Area (Mha)</button>
+  </div>
+</div>
+
+<main>
+  <!-- KPI row -->
+  <div class="kpi-row">
+    <div class="kpi" style="--kpi-color:#c8963e">
+      <div class="kpi-label">Wheat production (latest)</div>
+      <div class="kpi-value" id="kpi-wheat">—</div>
+      <div class="kpi-sub">Thousand metric tonnes</div>
+    </div>
+    <div class="kpi" style="--kpi-color:#5b8c5a">
+      <div class="kpi-label">Rice production (latest)</div>
+      <div class="kpi-value" id="kpi-rice">—</div>
+      <div class="kpi-sub">Thousand metric tonnes</div>
+    </div>
+    <div class="kpi" style="--kpi-color:#d4862b">
+      <div class="kpi-label">Maize production (latest)</div>
+      <div class="kpi-value" id="kpi-maize">—</div>
+      <div class="kpi-sub">Thousand metric tonnes</div>
+    </div>
+    <div class="kpi" style="--kpi-color:#a07040">
+      <div class="kpi-label">Total staple (latest)</div>
+      <div class="kpi-value" id="kpi-total">—</div>
+      <div class="kpi-sub">Thousand metric tonnes</div>
+    </div>
+  </div>
+
+  <!-- Main charts -->
+  <div class="chart-grid-main">
+    <!-- Comparison line chart -->
+    <div class="chart-card">
+      <div class="chart-title">Crop Production Comparison</div>
+      <div class="chart-sub" id="main-chart-sub">Production over selected years</div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#c8963e"></div>Wheat</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#5b8c5a"></div>Rice</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#d4862b"></div>Maize</div>
+      </div>
+      <div class="chart-wrap" style="height:320px">
+        <canvas id="mainChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Forecast -->
+    <div class="forecast-card">
+      <div>
+        <div class="chart-title">Wheat Forecast</div>
+        <div class="chart-sub">Linear regression model</div>
+      </div>
+      <div class="chart-wrap" style="height:180px">
+        <canvas id="regressionChart"></canvas>
+      </div>
+      <div>
+        <label style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)">Forecast year</label>
+        <div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.5rem">
+          <input type="range" id="forecastYear" min="2026" max="2050" value="2030" step="1" oninput="updateForecast()" style="flex:1"/>
+          <span id="forecastYearVal" style="font-size:0.9rem;color:var(--text);min-width:38px">2030</span>
+        </div>
+        <div class="forecast-result">
+          <div>
+            <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:0.3rem">Predicted wheat</div>
+            <div class="forecast-val" id="forecastVal">—</div>
+            <div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">thousand metric tonnes</div>
+          </div>
+          <div class="forecast-year-badge" id="forecastYearBadge">2030</div>
+        </div>
+        <div style="font-size:0.72rem;color:var(--muted);margin-top:0.75rem">
+          R² score: <span id="r2Score" style="color:var(--wheat)">—</span> · Trend indicator only
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom charts: individual crops + boxplot -->
+  <div class="chart-grid-bottom">
+    <div class="chart-card">
+      <div class="chart-title">Wheat Production</div>
+      <div class="chart-sub">Trend over years</div>
+      <div class="chart-wrap" style="height:220px">
+        <canvas id="wheatChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Rice Production</div>
+      <div class="chart-sub">Trend over years</div>
+      <div class="chart-wrap" style="height:220px">
+        <canvas id="riceChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Maize Production</div>
+      <div class="chart-sub">Trend over years</div>
+      <div class="chart-wrap" style="height:220px">
+        <canvas id="maizeChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wheat outliers + stats table -->
+  <div class="chart-grid-main">
+    <div class="table-card">
+      <div class="chart-title" style="margin-bottom:0.25rem">Production Statistics</div>
+      <div class="chart-sub" style="margin-bottom:1rem">Mean · Median · Max · Min (filtered range)</div>
+      <table id="statsTable">
+        <thead>
+          <tr>
+            <th>Crop</th>
+            <th>Average</th>
+            <th>Median</th>
+            <th>Max</th>
+            <th>Min</th>
+          </tr>
+        </thead>
+        <tbody id="statsBody"></tbody>
+      </table>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Wheat Outlier Analysis</div>
+      <div class="chart-sub">Distribution · IQR boxplot</div>
+      <div class="chart-wrap" style="height:260px">
+        <canvas id="boxChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- YoY growth full width -->
+  <div class="chart-card">
+    <div class="chart-title">Year-over-Year Production Growth</div>
+    <div class="chart-sub">Annual % change per crop</div>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#c8963e"></div>Wheat</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#5b8c5a"></div>Rice</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#d4862b"></div>Maize</div>
+    </div>
+    <div class="chart-wrap" style="height:220px">
+      <canvas id="yoyChart"></canvas>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <span>Crop Yield Explorer · Data: cleaned_crop_yields.csv · Model: sklearn LinearRegression</span>
+  <span>Run dashboard: <code style="color:var(--wheat)">streamlit run app.py</code></span>
+</footer>
+
+<script>
+// ─── RAW DATA ────────────────────────────────────────────────────────────────
+const RAW = [
+  {y:1961,w:222357,r:215647,m:205027,wa:204209,ra:115365,ma:105560,total:643031,wyoy:0,ryoy:0,myoy:0},
+  {y:1962,w:250319,r:226456,m:204877,wa:207555,ra:119452,ma:103496,total:681652,wyoy:12.575,ryoy:5.013,myoy:-0.073},
+  {y:1963,w:233339,r:247119,m:220228,wa:206130,ra:120152,ma:108427,total:700687,wyoy:-6.783,ryoy:9.124,myoy:7.493},
+  {y:1964,w:268792,r:262929,m:215172,wa:216539,ra:125056,ma:107925,total:746893,wyoy:15.193,ryoy:6.398,myoy:-2.296},
+  {y:1965,w:263646,r:254060,m:226544,wa:216980,ra:124829,ma:106676,total:744250,wyoy:-1.914,ryoy:-3.373,myoy:5.285},
+  {y:1966,w:303785,r:261181,m:245599,wa:215767,ra:125681,ma:111241,total:810566,wyoy:15.225,ryoy:2.803,myoy:8.411},
+  {y:1967,w:294296,r:277386,m:272548,wa:219749,ra:127538,ma:112458,total:844231,wyoy:-3.124,ryoy:6.205,myoy:10.973},
+  {y:1968,w:326844,r:288624,m:255670,wa:224875,ra:129265,ma:111678,total:871139,wyoy:11.06,ryoy:4.051,myoy:-6.193},
+  {y:1969,w:308640,r:295584,m:269506,wa:217750,ra:131138,ma:111338,total:873731,wyoy:-5.57,ryoy:2.411,myoy:5.411},
+  {y:1970,w:306823,r:308765,m:265972,wa:208226,ra:133127,ma:110076,total:881560,wyoy:-0.588,ryoy:4.456,myoy:-1.310},
+  {y:1971,w:344076,r:318019,m:296219,wa:212367,ra:135398,ma:113730,total:958314,wyoy:12.149,ryoy:3.003,myoy:11.375},
+  {y:1972,w:339475,r:298561,m:298076,wa:207764,ra:132937,ma:112073,total:936112,wyoy:-1.337,ryoy:-6.118,myoy:0.627},
+  {y:1973,w:370089,r:332998,m:316153,wa:221124,ra:138553,ma:114952,total:1019240,wyoy:9.020,ryoy:11.533,myoy:6.063},
+  {y:1974,w:360248,r:333090,m:289022,wa:222036,ra:138649,ma:111617,total:982360,wyoy:-2.659,ryoy:0.028,myoy:-8.585},
+  {y:1975,w:355265,r:348764,m:303543,wa:229188,ra:143278,ma:114738,total:1007572,wyoy:-1.382,ryoy:4.707,myoy:5.024},
+  {y:1976,w:414726,r:346803,m:305963,wa:232459,ra:143386,ma:117175,total:1067492,wyoy:16.736,ryoy:-0.562,myoy:0.797},
+  {y:1977,w:383043,r:368974,m:348665,wa:230148,ra:144286,ma:120117,total:1100682,wyoy:-7.641,ryoy:6.394,myoy:13.959},
+  {y:1978,w:436143,r:391032,m:386803,wa:238897,ra:144271,ma:121900,total:1213978,wyoy:13.862,ryoy:5.981,myoy:10.941},
+  {y:1979,w:425969,r:369576,m:415694,wa:236936,ra:144640,ma:121887,total:1211239,wyoy:-2.333,ryoy:-5.489,myoy:7.469},
+  {y:1980,w:439099,r:396800,m:395800,wa:237113,ra:145000,ma:118100,total:1231699,wyoy:3.080,ryoy:7.370,myoy:-4.787},
+  {y:1981,w:455985,r:410018,m:446817,wa:237113,ra:145000,ma:118100,total:1312820,wyoy:3.847,ryoy:3.331,myoy:12.892},
+  {y:1982,w:481792,r:423249,m:455702,wa:237113,ra:145000,ma:118100,total:1360743,wyoy:5.660,ryoy:3.225,myoy:1.988},
+  {y:1983,w:492703,r:440400,m:342402,wa:237113,ra:145000,ma:118100,total:1275505,wyoy:2.265,ryoy:4.053,myoy:-24.876},
+  {y:1984,w:519803,r:468268,m:451767,wa:237113,ra:145000,ma:118100,total:1439838,wyoy:5.498,ryoy:6.333,myoy:31.940},
+  {y:1985,w:503846,r:470059,m:466895,wa:237113,ra:145000,ma:118100,total:1440800,wyoy:-3.070,ryoy:0.382,myoy:3.348},
+  {y:1986,w:527090,r:465989,m:450685,wa:237113,ra:145000,ma:118100,total:1443764,wyoy:4.615,ryoy:-0.866,myoy:-3.470},
+  {y:1987,w:497785,r:463958,m:450050,wa:222540,ra:143826,ma:124880,total:1411793,wyoy:-5.560,ryoy:-0.436,myoy:-0.141},
+  {y:1988,w:517007,r:488025,m:407872,wa:220870,ra:145553,ma:118617,total:1412904,wyoy:3.863,ryoy:5.189,myoy:-9.376},
+  {y:1989,w:540880,r:499394,m:471432,wa:228000,ra:147000,ma:129500,total:1511706,wyoy:4.616,ryoy:2.329,myoy:15.581},
+  {y:1990,w:592497,r:519574,m:481968,wa:231070,ra:148715,ma:131467,total:1594039,wyoy:9.545,ryoy:4.044,myoy:2.234},
+  {y:1991,w:546300,r:518523,m:483436,wa:220480,ra:149316,ma:131327,total:1548259,wyoy:-7.801,ryoy:-0.202,myoy:0.305},
+  {y:1992,w:562898,r:527681,m:528095,wa:222993,ra:148073,ma:131855,total:1618674,wyoy:3.038,ryoy:1.766,myoy:9.241},
+  {y:1993,w:561069,r:529676,m:479017,wa:222665,ra:147760,ma:129820,total:1569762,wyoy:-0.325,ryoy:0.378,myoy:-9.294},
+  {y:1994,w:524849,r:537826,m:569025,wa:217160,ra:148000,ma:132700,total:1631700,wyoy:-6.455,ryoy:1.540,myoy:18.790},
+  {y:1995,w:541064,r:549841,m:517040,wa:219000,ra:150000,ma:128000,total:1607945,wyoy:3.090,ryoy:2.234,myoy:-9.139},
+  {y:1996,w:585784,r:572118,m:590770,wa:228900,ra:150800,ma:138700,total:1748672,wyoy:8.268,ryoy:4.052,myoy:14.262},
+  {y:1997,w:609546,r:578048,m:594800,wa:229786,ra:151726,ma:139248,total:1782394,wyoy:4.057,ryoy:1.037,myoy:0.682},
+  {y:1998,w:591268,r:602543,m:615000,wa:217500,ra:153500,ma:139300,total:1808811,wyoy:-3.000,ryoy:4.237,myoy:3.394},
+  {y:1999,w:586000,r:609000,m:608000,wa:215000,ra:155000,ma:138700,total:1803000,wyoy:-0.892,ryoy:1.072,myoy:-1.138},
+  {y:2000,w:585656,r:598200,m:592600,wa:214773,ra:154030,ma:137100,total:1776456,wyoy:-0.058,ryoy:-1.773,myoy:-2.533},
+  {y:2001,w:583613,r:597169,m:614924,wa:213838,ra:151963,ma:139105,total:1795706,wyoy:-0.349,ryoy:-0.172,myoy:3.765},
+  {y:2002,w:567045,r:571460,m:604272,wa:211680,ra:147570,ma:137282,total:1742777,wyoy:-2.840,ryoy:-4.309,myoy:-1.732},
+  {y:2003,w:556953,r:587047,m:637562,wa:206893,ra:148539,ma:142310,total:1781562,wyoy:-1.778,ryoy:2.727,myoy:5.511},
+  {y:2004,w:627090,r:610998,m:716000,wa:215400,ra:150600,ma:145100,total:1954088,wyoy:12.589,ryoy:4.080,myoy:12.298},
+  {y:2005,w:619000,r:633149,m:713484,wa:218800,ra:153500,ma:147100,total:1965633,wyoy:-1.290,ryoy:3.625,myoy:-0.352},
+  {y:2006,w:595597,r:641107,m:706321,wa:213400,ra:155000,ma:147000,total:1943025,wyoy:-3.781,ryoy:1.258,myoy:-1.004},
+  {y:2007,w:612090,r:660159,m:789674,wa:216572,ra:155006,ma:157940,total:2061923,wyoy:2.769,ryoy:2.969,myoy:11.796},
+  {y:2008,w:682889,r:686008,m:827001,wa:222444,ra:159014,ma:160889,total:2195898,wyoy:11.570,ryoy:3.909,myoy:4.726},
+  {y:2009,w:685000,r:678000,m:820000,wa:225000,ra:158000,ma:159000,total:2183000,wyoy:0.309,ryoy:-1.166,myoy:-0.848},
+  {y:2010,w:651437,r:701979,m:851517,wa:217500,ra:160849,ma:163925,total:2204933,wyoy:-4.899,ryoy:3.522,myoy:3.844},
+  {y:2011,w:704125,r:723576,m:885303,wa:220564,ra:162722,ma:170425,total:2313004,wyoy:8.093,ryoy:3.077,myoy:3.970},
+  {y:2012,w:671520,r:733213,m:873477,wa:216393,ra:162726,ma:177107,total:2278210,wyoy:-4.628,ryoy:1.333,myoy:-1.336},
+  {y:2013,w:713155,r:745452,m:1016740,wa:220454,ra:165212,ma:185024,total:2475347,wyoy:6.198,ryoy:1.668,myoy:16.400},
+  {y:2014,w:729009,r:740990,m:1037786,wa:220413,ra:162655,ma:184803,total:2507785,wyoy:2.228,ryoy:-0.599,myoy:2.069},
+  {y:2015,w:734046,r:740878,m:975917,wa:222633,ra:162327,ma:184088,total:2450841,wyoy:0.691,ryoy:-0.015,myoy:-5.962},
+  {y:2016,w:748976,r:756741,m:1059042,wa:220430,ra:160019,ma:185977,total:2564759,wyoy:2.035,ryoy:2.140,myoy:8.514},
+  {y:2017,w:772648,r:769652,m:1134857,wa:218543,ra:167251,ma:197168,total:2677157,wyoy:3.160,ryoy:1.706,myoy:7.161},
+  {y:2018,w:734089,r:782069,m:1147564,wa:215930,ra:166200,ma:197800,total:2663722,wyoy:-4.989,ryoy:1.614,myoy:1.120},
+  {y:2019,w:765767,r:755492,m:1148987,wa:215533,ra:163540,ma:197167,total:2670246,wyoy:4.318,ryoy:-3.397,myoy:0.124},
+  {y:2020,w:761037,r:756746,m:1162274,wa:218456,ra:163660,ma:197360,total:2680057,wyoy:-0.618,ryoy:0.166,myoy:1.157},
+  {y:2021,w:770884,r:787299,m:1207527,wa:220600,ra:165000,ma:200600,total:2765710,wyoy:1.293,ryoy:4.034,myoy:3.896},
+  {y:2022,w:798947,r:785988,m:1219016,wa:222600,ra:162800,ma:203100,total:2803951,wyoy:3.638,ryoy:-0.166,myoy:0.951},
+  {y:2023,w:780000,r:810000,m:1189000,wa:220000,ra:165000,ma:202000,total:2779000,wyoy:-2.369,ryoy:3.046,myoy:-2.461},
+  {y:2024,w:800000,r:820000,m:1250000,wa:222000,ra:166000,ma:205000,total:2870000,wyoy:2.564,ryoy:1.235,myoy:5.131},
+];
+
+// ─── LINEAR REGRESSION HELPERS ───────────────────────────────────────────────
+function linreg(xs, ys) {
+  const n = xs.length, mx = xs.reduce((a,b)=>a+b,0)/n, my = ys.reduce((a,b)=>a+b,0)/n;
+  let num=0, den=0;
+  for(let i=0;i<n;i++){ num+=(xs[i]-mx)*(ys[i]-my); den+=(xs[i]-mx)**2; }
+  const m=num/den, b=my-m*mx;
+  const ssTot = ys.reduce((a,v)=>a+(v-my)**2,0);
+  const ssRes = ys.reduce((a,v,i)=>a+(v-(m*xs[i]+b))**2,0);
+  return {m, b, r2:1-ssRes/ssTot};
+}
+function predict(reg, x){ return reg.m*x+reg.b; }
+function fmt(v){ return v>=1e6 ? (v/1e6).toFixed(2)+'M' : v>=1e3 ? Math.round(v/1e3)+'K' : Math.round(v)+''; }
+function median(arr){ const s=[...arr].sort((a,b)=>a-b); const m=Math.floor(s.length/2); return s.length%2?s[m]:(s[m-1]+s[m])/2; }
+
+// ─── STATE ───────────────────────────────────────────────────────────────────
+let crops = {wheat:true, rice:true, maize:true};
+let mode = 'production';
+let yearFrom=1961, yearTo=2024;
+const chartOpts = (extra={}) => ({
+  responsive:true, maintainAspectRatio:false,
+  plugins:{legend:{display:false}, tooltip:{
+    backgroundColor:'#1f1e19', borderColor:'#2e2c22', borderWidth:1,
+    titleColor:'#e8e0cc', bodyColor:'#7a7562', cornerRadius:6,
+    callbacks:{ label: ctx => `  ${ctx.dataset.label}: ${Math.round(ctx.raw).toLocaleString()}` }
+  }},
+  scales:{
+    x:{ticks:{color:'#7a7562',font:{size:10}}, grid:{color:'rgba(255,255,255,0.04)'}},
+    y:{ticks:{color:'#7a7562',font:{size:10}}, grid:{color:'rgba(255,255,255,0.04)'}}
+  },
+  ...extra
+});
+
+// ─── BUILD CHARTS ─────────────────────────────────────────────────────────────
+const mainChart = new Chart(document.getElementById('mainChart'), {
+  type:'line', data:{labels:[],datasets:[]}, options: chartOpts()
+});
+const wheatChart = new Chart(document.getElementById('wheatChart'), {
+  type:'line', data:{labels:[],datasets:[{label:'Wheat',borderColor:'#c8963e',backgroundColor:'rgba(200,150,62,0.08)',borderWidth:2,pointRadius:0,tension:0.3,fill:true,data:[]}]},
+  options: chartOpts()
+});
+const riceChart = new Chart(document.getElementById('riceChart'), {
+  type:'line', data:{labels:[],datasets:[{label:'Rice',borderColor:'#5b8c5a',backgroundColor:'rgba(91,140,90,0.08)',borderWidth:2,pointRadius:0,tension:0.3,fill:true,data:[]}]},
+  options: chartOpts()
+});
+const maizeChart = new Chart(document.getElementById('maizeChart'), {
+  type:'line', data:{labels:[],datasets:[{label:'Maize',borderColor:'#d4862b',backgroundColor:'rgba(212,134,43,0.08)',borderWidth:2,pointRadius:0,tension:0.3,fill:true,data:[]}]},
+  options: chartOpts()
+});
+const yoyChart = new Chart(document.getElementById('yoyChart'), {
+  type:'bar', data:{labels:[],datasets:[]}, options: chartOpts({scales:{
+    x:{ticks:{color:'#7a7562',font:{size:10},maxRotation:45}, grid:{color:'rgba(255,255,255,0.04)'}},
+    y:{ticks:{color:'#7a7562',font:{size:10},callback:v=>v+'%'}, grid:{color:'rgba(255,255,255,0.04)'}},
+  }, plugins:{legend:{display:false},tooltip:{backgroundColor:'#1f1e19',borderColor:'#2e2c22',borderWidth:1,titleColor:'#e8e0cc',bodyColor:'#7a7562',cornerRadius:6}}})
+});
+
+// Regression chart
+const regData = RAW.map(d=>d.y); const wData = RAW.map(d=>d.w);
+const reg = linreg(regData, wData);
+const regressionChart = new Chart(document.getElementById('regressionChart'), {
+  type:'scatter',
+  data:{datasets:[
+    {label:'Actual',data:RAW.map(d=>({x:d.y,y:d.w})),backgroundColor:'rgba(200,150,62,0.5)',pointRadius:3},
+    {label:'Trend',type:'line',data:RAW.map(d=>({x:d.y,y:Math.round(predict(reg,d.y))})),borderColor:'#c8963e',borderWidth:1.5,pointRadius:0,tension:0}
+  ]},
+  options: chartOpts({scales:{
+    x:{ticks:{color:'#7a7562',font:{size:10}},grid:{color:'rgba(255,255,255,0.04)'}},
+    y:{ticks:{color:'#7a7562',font:{size:10},callback:v=>fmt(v)},grid:{color:'rgba(255,255,255,0.04)'}}
+  }})
+});
+document.getElementById('r2Score').textContent = reg.r2.toFixed(3);
+
+// Box plot via a bar chart approximation
+function buildBox(){
+  const wvals = RAW.map(d=>d.w).sort((a,b)=>a-b);
+  const q1=wvals[Math.floor(wvals.length*0.25)], q3=wvals[Math.floor(wvals.length*0.75)];
+  const med=median(wvals), minV=wvals[0], maxV=wvals[wvals.length-1];
+  const ctx=document.getElementById('boxChart');
+  new Chart(ctx,{type:'bar',data:{
+    labels:['Wheat Production'],
+    datasets:[
+      {label:'Min→Q1',data:[q1-minV],backgroundColor:'transparent',borderColor:'transparent',stack:'box'},
+      {label:'Q1→Median',data:[med-q1],backgroundColor:'rgba(200,150,62,0.3)',borderColor:'#c8963e',borderWidth:1,stack:'box'},
+      {label:'Median→Q3',data:[q3-med],backgroundColor:'rgba(200,150,62,0.5)',borderColor:'#c8963e',borderWidth:1,stack:'box'},
+      {label:'Min base',data:[minV],backgroundColor:'transparent',borderColor:'transparent',stack:'box'},
+    ]
+  },options:{
+    indexAxis:'y', responsive:true, maintainAspectRatio:false,
+    plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>{
+      if(ctx.datasetIndex===1) return ` Q1–Median: ${fmt(q1)} – ${fmt(med)}`;
+      if(ctx.datasetIndex===2) return ` Median–Q3: ${fmt(med)} – ${fmt(q3)}`;
+      return '';
+    }}},annotation:{}},
+    scales:{
+      x:{stacked:true,ticks:{color:'#7a7562',font:{size:10},callback:v=>fmt(v)},grid:{color:'rgba(255,255,255,0.04)'}},
+      y:{stacked:true,ticks:{color:'#7a7562'},grid:{display:false}}
+    }
+  }});
+  // add annotations manually
+  const annotations = [
+    {v:minV,label:'Min: '+fmt(minV)},
+    {v:q1,label:'Q1: '+fmt(q1)},
+    {v:med,label:'Med: '+fmt(med)},
+    {v:q3,label:'Q3: '+fmt(q3)},
+    {v:maxV,label:'Max: '+fmt(maxV)},
+  ];
+  const ann = document.createElement('div');
+  ann.style.cssText='display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.75rem;font-size:0.72rem';
+  annotations.forEach(a=>{
+    const el=document.createElement('span');
+    el.style.cssText='color:var(--muted);background:var(--bg3);padding:2px 8px;border-radius:4px';
+    el.textContent=a.label; ann.appendChild(el);
+  });
+  ctx.parentElement.appendChild(ann);
+}
+buildBox();
+
+// ─── APPLY FILTERS ────────────────────────────────────────────────────────────
+function applyFilters(){
+  yearFrom = +document.getElementById('yearFrom').value;
+  yearTo   = +document.getElementById('yearTo').value;
+  if(yearFrom>yearTo){ yearTo=yearFrom; document.getElementById('yearTo').value=yearTo; }
+  document.getElementById('yearFromVal').textContent = yearFrom;
+  document.getElementById('yearToVal').textContent   = yearTo;
+  renderAll();
+}
+
+function toggleCrop(c){
+  crops[c] = !crops[c];
+  document.getElementById('btn-'+c).classList.toggle('active', crops[c]);
+  renderAll();
+}
+
+function setMode(m){
+  mode=m;
+  ['prod','yoy','area'].forEach(id=>document.getElementById('mode-'+id).classList.remove('active'));
+  const map={production:'prod',yoy:'yoy',area:'area'};
+  document.getElementById('mode-'+map[m]).classList.add('active');
+  renderAll();
+}
+
+function renderAll(){
+  const filtered = RAW.filter(d=>d.y>=yearFrom && d.y<=yearTo);
+  const labels = filtered.map(d=>d.y);
+  const last = filtered[filtered.length-1] || {};
+
+  // KPIs
+  document.getElementById('kpi-wheat').textContent = fmt(last.w||0);
+  document.getElementById('kpi-rice').textContent  = fmt(last.r||0);
+  document.getElementById('kpi-maize').textContent = fmt(last.m||0);
+  document.getElementById('kpi-total').textContent = fmt(last.total||0);
+  document.getElementById('hdr-latest').textContent= fmt((last.total||0)/1000)+'B';
+
+  // Main comparison chart
+  const mainSub = {production:'Production (thousand Mt)', yoy:'Year-over-Year %', area:'Planted area (Mha)'};
+  document.getElementById('main-chart-sub').textContent = mainSub[mode];
+  const getY = (d,crop) => {
+    if(mode==='production') return crop==='wheat'?d.w:crop==='rice'?d.r:d.m;
+    if(mode==='yoy') return crop==='wheat'?d.wyoy:crop==='rice'?d.ryoy:d.myoy;
+    return crop==='wheat'?d.wa:crop==='rice'?d.ra:d.ma;
+  };
+  const mainDs = [];
+  if(crops.wheat) mainDs.push({label:'Wheat',data:filtered.map(d=>getY(d,'wheat')),borderColor:'#c8963e',backgroundColor:'rgba(200,150,62,0.06)',borderWidth:2,pointRadius:0,tension:0.3,fill:mode==='production'});
+  if(crops.rice)  mainDs.push({label:'Rice', data:filtered.map(d=>getY(d,'rice')), borderColor:'#5b8c5a',backgroundColor:'rgba(91,140,90,0.06)',borderWidth:2,pointRadius:0,tension:0.3,fill:false});
+  if(crops.maize) mainDs.push({label:'Maize',data:filtered.map(d=>getY(d,'maize')),borderColor:'#d4862b',backgroundColor:'rgba(212,134,43,0.06)',borderWidth:2,pointRadius:0,tension:0.3,fill:false});
+  mainChart.data.labels   = labels;
+  mainChart.data.datasets = mainDs;
+  mainChart.update('none');
+
+  // Individual charts
+  wheatChart.data.labels=labels; wheatChart.data.datasets[0].data=filtered.map(d=>d.w); wheatChart.update('none');
+  riceChart.data.labels=labels;  riceChart.data.datasets[0].data=filtered.map(d=>d.r);  riceChart.update('none');
+  maizeChart.data.labels=labels; maizeChart.data.datasets[0].data=filtered.map(d=>d.m); maizeChart.update('none');
+
+  // YoY chart
+  yoyChart.data.labels=labels;
+  yoyChart.data.datasets=[];
+  if(crops.wheat) yoyChart.data.datasets.push({label:'Wheat',data:filtered.map(d=>d.wyoy),backgroundColor:'rgba(200,150,62,0.6)',borderColor:'#c8963e',borderWidth:1,borderRadius:2});
+  if(crops.rice)  yoyChart.data.datasets.push({label:'Rice', data:filtered.map(d=>d.ryoy),backgroundColor:'rgba(91,140,90,0.6)',borderColor:'#5b8c5a',borderWidth:1,borderRadius:2});
+  if(crops.maize) yoyChart.data.datasets.push({label:'Maize',data:filtered.map(d=>d.myoy),backgroundColor:'rgba(212,134,43,0.6)',borderColor:'#d4862b',borderWidth:1,borderRadius:2});
+  yoyChart.update('none');
+
+  // Stats table
+  const crops_list = [
+    {name:'Wheat',key:'w',color:'#c8963e'},
+    {name:'Rice', key:'r',color:'#5b8c5a'},
+    {name:'Maize',key:'m',color:'#d4862b'},
+  ];
+  const tbody=document.getElementById('statsBody');
+  tbody.innerHTML='';
+  crops_list.forEach(c=>{
+    const vals=filtered.map(d=>d[c.key]);
+    if(!vals.length) return;
+    const avg=vals.reduce((a,b)=>a+b,0)/vals.length;
+    const med=median(vals), mx=Math.max(...vals), mn=Math.min(...vals);
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td style="color:${c.color}">${c.name}</td><td>${Math.round(avg).toLocaleString()}</td><td>${Math.round(med).toLocaleString()}</td><td>${Math.round(mx).toLocaleString()}</td><td>${Math.round(mn).toLocaleString()}</td>`;
+    tbody.appendChild(tr);
+  });
+
+  updateForecast();
+}
+
+function updateForecast(){
+  const fy = +document.getElementById('forecastYear').value;
+  document.getElementById('forecastYearVal').textContent  = fy;
+  document.getElementById('forecastYearBadge').textContent= fy;
+  const pred = Math.round(predict(reg, fy));
+  document.getElementById('forecastVal').textContent = pred.toLocaleString();
+}
+
+// init
+renderAll();
+updateForecast();
+</script>
+</body>
+</html>
