@@ -1,5 +1,4 @@
 # 🌾 Crop Yield Explorer
-
 An interactive data analysis and forecasting dashboard for global staple crop production (Wheat, Maize, Rice) built with Python, Streamlit, and Scikit-learn.
 
 ---
